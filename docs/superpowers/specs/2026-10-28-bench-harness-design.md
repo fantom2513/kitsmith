@@ -34,9 +34,10 @@ design-quality rules (spacing etc.); local models in the first pilot;
 automated statistics beyond simple aggregates.
 
 Anti-goals (failure even if it "works"):
-- Runs contaminated by the user's global Codex setup (global `AGENTS.md`,
-  user skills — one of them is about the private kit) — condition A would no
-  longer mean "no kitsmith".
+- Runs contaminated by kit knowledge in the user's global Codex setup (a
+  user skill about the private kit exists today) — condition A would no
+  longer mean "no kitsmith". Generic global instructions are acceptable
+  because they apply equally to both conditions.
 - Any private kit name, code, screenshot or result entering this repository.
 - The visual judge or the human reviewer seeing which condition produced a
   screen.
@@ -65,9 +66,13 @@ pilot.
 
 `bench.config.json` (field names are the builder's call):
 - `adapter`: path to the kit adapter;
-- `kitPackage`: how the kit gets into prototypes — a local tarball
-  (`npm pack` of the kit) installed as a `file:` dependency, so runs need no
-  private registry access;
+- `kitPackage`: how the kit gets into prototypes. Either a local source —
+  a path to the kit's built package folder or an `npm pack` tarball, installed
+  as a `file:` dependency (the pilot uses this: the kit is taken from local
+  files because the private registry is not reachable right now) — or a
+  registry spec such as `<name>@<version>` with an `.npmrc` path, for when the
+  kit can simply be pulled from the registry. Credentials from `.npmrc` are
+  never copied into run directories;
 - `tasks`: task ids (default: all in `tasks/`);
 - `conditions`: `["A", "B"]`;
 - `models`: list of Codex model ids;
@@ -87,10 +92,15 @@ For each task × condition × model × repetition, sequentially:
    the agent starts (the agent's sandbox has no network). Condition B adds the
    kitsmith wiring; condition A gets none (no `AGENTS.md` kitsmith block, no
    MCP).
-2. **Isolate Codex.** A fresh temporary `CODEX_HOME` per run containing only
-   the auth file copied from the user's Codex home, and no `AGENTS.md`, skills,
-   rules or user config. The temp home is deleted after the run. Condition B's
-   MCP server is passed with `-c mcp_servers.kitsmith.*` overrides.
+2. **Codex setup check.** Runs use the user's normal Codex home and login (no
+   copied auth, no temporary home). Before the first run the harness does a
+   preflight: it lists the user's global `AGENTS.md`, skills and configured MCP
+   servers, refuses to start if any of them mentions the kit package or
+   provides kit knowledge (the user disables or removes those for the bench),
+   and stores a fingerprint (file list + hashes) in the run metadata. Whatever
+   else stays in the global setup applies equally to A and B. Condition B's
+   MCP server is passed with `-c mcp_servers.kitsmith.*` overrides; condition
+   A passes nothing.
 3. **Run the agent.** `codex exec --json -C <project> -s workspace-write -m
    <model> -i <mockup images> -o <last-message file> --skip-git-repo-check
    "<prompt>"` with a timeout. Exact flags for unattended approval are the
@@ -161,12 +171,13 @@ It needs:
 - **Detector helpers for styled-components:** helpers to recognise
   `styled.<tag>` / `styled(Component)` tagged templates so adapters can
   write lookalike rules.
-- **Prototype creation with a local kit package:** `kitsmith new` (or the
-  harness) can replace the adapter's dependency spec with a local tarball and
-  install without network access to private registries.
+- **Prototype creation with a chosen kit source:** `kitsmith new` (or the
+  harness) can replace the adapter's dependency spec with a local folder,
+  a tarball or a registry spec (with an `.npmrc`), so it works without the
+  private registry today and with it later.
 - **Machine-readable validate:** `kitsmith validate --json`.
-- **No secrets in run dirs** other than the temporary `CODEX_HOME`, which is
-  deleted after each run.
+- **No secrets in run dirs:** no auth files, tokens or registry credentials
+  are copied into run directories or results.
 
 ## 9. Constraints
 
@@ -195,13 +206,13 @@ It needs:
   `sandbox: "none"` so the lack of network/write isolation is visible. Other
   UI libraries the agent might install are caught by the counter's
   "imports from other UI libraries".
-- **Codex auth** *(assistant's call)*: the probe also checks that a fresh
-  `CODEX_HOME` with only the copied auth file works. Fallback: an API key
-  from an environment variable. Changes to auth tokens inside the temp home
-  are discarded with it.
+- **Codex auth** *(from conversation)*: the user's existing Codex login is
+  used as is; no copied auth or temporary home. Kit knowledge in the global
+  setup is excluded by the preflight check in §5 step 2.
 - **Dependencies** *(assistant's call)*: the kit's runtime dependencies are
   public npm packages, so preparation may use the public registry; only the
-  kit itself comes from the local tarball. A template project is installed
+  kit itself comes from local files (or from the private registry later, see
+  `kitPackage`). A template project is installed
   once per bench run and copied per run cell, so runs are fast and identical.
 - **Counting definitions** *(assistant's call)*:
   - kit use = JSX elements whose component is imported from the kit
